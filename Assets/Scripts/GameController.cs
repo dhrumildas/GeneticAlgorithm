@@ -2,6 +2,10 @@
 using System.Collections.Generic;
 using UnityEngine;
 using TMPro;
+using System;
+using System.IO;
+using System.Text;
+
 
 public class GameController : MonoBehaviour
 {
@@ -10,9 +14,7 @@ public class GameController : MonoBehaviour
     [SerializeField] private GameObject flowerPrefab;
     [SerializeField] private Transform hiveTransform;
     [SerializeField] private BoxCollider2D spawnArea;
-    //[SerializeField] private TMP_Text generationText;
-    //[SerializeField] private TMP_Text nectarText;
-    //[SerializeField] private TMP_Text timerText;
+
     List<BeeAgent> beeAgents = new List<BeeAgent>();
     List<Flower> flowers = new List<Flower>();
     List<Vector2> flowerPositions = new List<Vector2>();
@@ -22,9 +24,10 @@ public class GameController : MonoBehaviour
     public int currentGenCollisions = 0;
     public int generationIndex;
 
-    //[Header("UI")]
-    //[SerializeField] private TMP_Text bestFitnessText;
-    //[SerializeField] private TMP_Text meanFitnessText;
+
+    public int totalNectarThisGen;
+    public int bestBeeNectarDeposited;
+    public string bestBeeGenes;
 
 
     [Header("Info Panel (LAB STYLE)")]
@@ -53,12 +56,18 @@ public class GameController : MonoBehaviour
         public int generation;
         public float bestFitness;
         public float meanFitness;
+
+        public int totalNectarThisGen;
+        public int bestBeeNectarDeposited;
+        public string bestBeeGenes;
+
         public float mutationRate;
         public float mutationRange;
         public int tournamentK;
         public int elitismCount;
         public float duration;
     }
+
 
     private readonly List<GenerationLog> logs = new List<GenerationLog>();
 
@@ -123,6 +132,8 @@ public class GameController : MonoBehaviour
         lastBestFitness = best;
         lastMeanFitness = mean;
 
+        BeeAgent bestBee = beeAgents[0]; // already sorted best->worst
+
         logs.Add(new GenerationLog
         {
             generation = generationIndex,
@@ -132,7 +143,11 @@ public class GameController : MonoBehaviour
             mutationRange = gaSettings.mutationRange,
             tournamentK = gaSettings.tournamentK,
             elitismCount = gaSettings.elitismCount,
-            duration = gaSettings.generationDuration
+            duration = gaSettings.generationDuration,
+
+            totalNectarThisGen = currentGenerationNectar,
+            bestBeeNectarDeposited = (bestBee != null) ? bestBee.nectarDepositedThisGen : 0,
+            bestBeeGenes = (bestBee != null) ? GenesToCsvString(bestBee.beeGenome) : ""
         });
     }
 
@@ -190,22 +205,6 @@ public class GameController : MonoBehaviour
                 worstBee = bee;
             }
         }
-
-        //Debug.Log(
-        //    $"[Gen {generationIndex}] BEST Bee | " +
-        //    $"Nectar={bestBee.nectarDepositedThisGen}, " +
-        //    $"Collisions={bestBee.collisionCountThisGen}, " +
-        //    $"TimeToDeposit={bestBee.timeToDepositThisGen:F2}s, " +
-        //    $"Distance={bestBee.distanceTravelledThisGen:F2}"
-        //);
-
-        //Debug.Log(
-        //    $"[Gen {generationIndex}] WORST Bee | " +
-        //    $"Nectar={worstBee.nectarDepositedThisGen}, " +
-        //    $"Collisions={worstBee.collisionCountThisGen}, " +
-        //    $"TimeToDeposit={worstBee.timeToDepositThisGen:F2}s, " +
-        //    $"Distance={worstBee.distanceTravelledThisGen:F2}"
-        //);
 
     }
 
@@ -273,8 +272,8 @@ public class GameController : MonoBehaviour
                     attempts++;
 
                     pos = new Vector2(
-                        Random.Range(spawnArea.bounds.min.x, spawnArea.bounds.max.x),
-                        Random.Range(spawnArea.bounds.min.y, spawnArea.bounds.max.y)
+                        UnityEngine.Random.Range(spawnArea.bounds.min.x, spawnArea.bounds.max.x),
+                        UnityEngine.Random.Range(spawnArea.bounds.min.y, spawnArea.bounds.max.y)
                     );
 
                     Collider2D hit = Physics2D.OverlapCircle(pos, flowerSpawnRadius, obstacleLayerMask);
@@ -445,7 +444,7 @@ public class GameController : MonoBehaviour
 
         for (int i = 0; i < k; i++)
         {
-            int idx = Random.Range(0, beeAgents.Count);
+            int idx = UnityEngine.Random.Range(0, beeAgents.Count);
             BeeAgent candidate = beeAgents[idx];
 
             if (candidate == null) continue;
@@ -475,7 +474,7 @@ public class GameController : MonoBehaviour
 
         for (int i = 0; i < parent1Genes.Length; i++)
         {
-            childGenes[i] = Random.value > 0.5f ? parent1Genes[i] : parent2Genes[i];
+            childGenes[i] = UnityEngine.Random.value > 0.5f ? parent1Genes[i] : parent2Genes[i];
         }
 
         child.FromArray(childGenes);
@@ -489,12 +488,12 @@ public class GameController : MonoBehaviour
 
         for (int i = 0; i < genes.Length; i++)
         {
-            if (Random.value < gaSettings.mutationRate)
+            if (UnityEngine.Random.value < gaSettings.mutationRate)
             {
                 float min = ranges.GetMinValue(i);
                 float max = ranges.GetMaxValue(i);
 
-                float mutationAmount = Random.Range(-gaSettings.mutationRange, gaSettings.mutationRange);
+                float mutationAmount = UnityEngine.Random.Range(-gaSettings.mutationRange, gaSettings.mutationRange);
                 genes[i] = Mathf.Clamp(genes[i] + mutationAmount, min, max);
             }
         }
@@ -506,14 +505,28 @@ public class GameController : MonoBehaviour
     private BeeGenome CreateRandomGenome()
     {
         BeeGenome genome = new BeeGenome();
-        genome.wFlower = Random.Range(0f, 1f);
-        genome.wHive = Random.Range(0f, 1f);
-        genome.wAvoid = Random.Range(0f, 1f);
-        genome.wNoise = Random.Range(0f, 1f);
-        genome.senseRange = Random.Range(1f, 10f);
-        genome.turnRate = Random.Range(50f, 300f);
-        genome.speed = Random.Range(1f, 8f);
+        genome.wFlower = UnityEngine.Random.Range(0f, 1f);
+        genome.wHive = UnityEngine.Random.Range(0f, 1f);
+        genome.wAvoid = UnityEngine.Random.Range(0f, 1f);
+        genome.wNoise = UnityEngine.Random.Range(0f, 1f);
+        genome.senseRange = UnityEngine.Random.Range(1f, 10f);
+        genome.turnRate = UnityEngine.Random.Range(50f, 300f);
+        genome.speed = UnityEngine.Random.Range(1f, 8f);
         return genome;
+    }
+
+
+    private string GenesToCsvString(BeeGenome g)
+    {
+        if (g == null) return "";
+
+        // Keep it stable + readable
+        // wFlower,wHive,wAvoid,wNoise,senseRange,turnRate,speed
+        string s =
+            $"{g.wFlower:0.###};{g.wHive:0.###};{g.wAvoid:0.###};{g.wNoise:0.###};{g.senseRange:0.###};{g.turnRate:0.###};{g.speed:0.###}";
+
+        // CSV safety: wrap in quotes and escape any quotes (not expected, but safe)
+        return $"\"{s.Replace("\"", "\"\"")}\"";
     }
 
 
@@ -527,17 +540,21 @@ public class GameController : MonoBehaviour
             return;
         }
 
-        string path = System.IO.Path.Combine(Application.persistentDataPath, "BeeGA_Log.csv");
+        string desktopPath = Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
+
+        string path = Path.Combine(desktopPath, "BeeGA_Log.csv");  //Exports a log of data
 
         System.Text.StringBuilder sb = new System.Text.StringBuilder();
-        sb.AppendLine("generation,bestFitness,meanFitness,mutationRate,mutationRange,tournamentK,elitismCount,duration");
+        sb.AppendLine("generation,bestFitness,meanFitness,totalNectarThisGen,bestBeeNectarDeposited,bestBeeGenes,mutationRate,mutationRange,tournamentK,elitismCount,duration");
+
 
         for (int i = 0; i < logs.Count; i++)
         {
             var l = logs[i];
             sb.AppendLine(
-                $"{l.generation},{l.bestFitness},{l.meanFitness},{l.mutationRate},{l.mutationRange},{l.tournamentK},{l.elitismCount},{l.duration}"
+            $"{l.generation},{l.bestFitness},{l.meanFitness},{l.totalNectarThisGen},{l.bestBeeNectarDeposited},{l.bestBeeGenes},{l.mutationRate},{l.mutationRange},{l.tournamentK},{l.elitismCount},{l.duration}"
             );
+
         }
 
         System.IO.File.WriteAllText(path, sb.ToString());
